@@ -1,0 +1,5 @@
+org,pre_n,post_n,test,statistic,p_value,min_expected
+Another Hospital,20,5,chi-square (sparse - prefer R::fisher.test),11.328125000000002,0.010077671564929565,0.4
+Community Partner,17,17,chi-square (sparse - prefer R::fisher.test),5.294372294372295,0.2584042149498177,1.0
+Other organization,10,2,skipped (n<3),,,
+St. Joseph's Hospital,31,20,chi-square (sparse - prefer R::fisher.test),6.797521712158811,0.1469830539005226,1.1764705882352942

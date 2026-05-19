@@ -1,0 +1,5 @@
+role,pre_n,post_n,test,statistic,p_value,min_expected
+Attending Physician,14,5,chi-square (sparse - prefer R::fisher.test),6.536904761904762,0.0882183786158184,0.7894736842105263
+Community Partner,9,6,chi-square (sparse - prefer R::fisher.test),6.26984126984127,0.17988230552969878,0.4
+Other medical professional,14,13,chi-square (sparse - prefer R::fisher.test),3.2583416583416582,0.5155596306918983,0.9629629629629629
+Resident,40,19,chi-square (sparse - prefer R::fisher.test),17.08754566071048,0.0018586888704264653,0.9661016949152542

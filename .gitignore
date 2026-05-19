@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Node
+presentation/node_modules/
+
+# Quarto
+/.quarto/
+*_files/

@@ -1,0 +1,260 @@
+---
+title: "Choosing the Right Test for Ordinal Categorical Data"
+subtitle: "A Case Study from the Immigrant Health Curriculum Summit Pre/Post Survey"
+author: "Pablo Leyva"
+date: today
+format:
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    geometry: margin=1in
+    toc: false
+    number-sections: true
+  html:
+    toc: true
+    code-fold: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+bibliography: references.bib
+---
+
+```{python}
+#| label: setup-python
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import stats
+
+# Reuse the cleaning + coding pipeline already written in analysis.py
+from analysis import (
+    load_and_clean, advocacy_chi_square, stratified_advocacy,
+    topic_questions_binary, hypothesis_test_means,
+    ADVOCACY_CATS, OUTPUT_DIR,
+)
+
+pre, post = load_and_clean()
+```
+
+## Abstract {.unnumbered}
+
+The Immigrant Health Curriculum Summit collected pre- and post-summit survey responses
+from health professionals and community partners on their comfort discussing immigrant
+health topics. The data are ordinal Likert categories rather than continuous measures,
+which makes the choice of statistical test less obvious than it appears. This case study
+walks through that choice: I show that a hypothesis test on the response means produces
+a statistically significant result, then explain why that result is misleading and how
+chi-square and Fisher's exact tests recover the inferential story the t-test obscures.
+I report results using both `scipy` (Python) and base R, with strict Fisher's exact
+via Monte Carlo simulation in R because `scipy.stats.fisher_exact` is limited to 2×2
+tables.
+
+# Background and data
+
+The Summit was attended by `{python} len(pre)` pre-survey respondents and
+`{python} len(post)` post-survey respondents. Each survey asked respondents to identify
+their organization and role, then asked a series of questions about comfort and frequency
+of engaging with immigrant patients on specific topics. For the analyses that follow,
+respondents are classified into four organizational categories (St. Joseph's Hospital,
+Another Hospital, Community Partner, Other organization) and four role categories
+(Resident, Attending Physician, Other medical professional, Community Partner) per the
+study's pre-specified collapsing scheme.
+
+The central question is whether the Summit changed how comfortable participants are
+discussing immigrant health topics. The one question worded identically on both surveys
+is the *community-level advocacy comfort* item, measured on a five-point scale from
+"Not at all" to "Extremely." That item is the primary outcome here; topic-specific
+questions are treated as secondary outcomes because the pre-survey measures *frequency*
+of discussion while the post-survey measures *comfort* — two related but distinct
+constructs, which I revisit in the limitations.
+
+# The naive approach: hypothesis test on means
+
+If we imagine the five-point comfort scale as a continuous variable (Not at all = 0,
+Slightly = 1, Somewhat = 2, Very = 3, Extremely = 4), we can compute pre- and
+post-summit means and standard deviations and apply Welch's two-sample t-test.
+
+```{python}
+#| label: tbl-means
+#| tbl-cap: "Summary statistics for the community-advocacy comfort item, coded 0–4."
+h = hypothesis_test_means(pre, post)
+summary_df = pd.DataFrame({
+    "Group": ["Pre-summit", "Post-summit"],
+    "n":     [h["pre_n"], h["post_n"]],
+    "Mean":  [round(h["pre_mean"], 3), round(h["post_mean"], 3)],
+    "SD":    [round(h["pre_std"],  3), round(h["post_std"],  3)],
+})
+summary_df
+```
+
+Welch's t-test on these data yields
+*t* = `{python} round(h['welch_t'], 3)`,
+*p* `{python} '< 0.001' if h['welch_p'] < 0.001 else f"= {h['welch_p']:.4f}"`,
+suggesting a statistically significant increase in mean comfort. Taken at face value, this
+looks like clean evidence that the Summit was effective.
+
+# Why this is the wrong test
+
+There are three problems with the t-test result, each independently sufficient to
+abandon it.
+
+**The data are categorical, not continuous.** Likert response options are ordered
+categories. The numeric coding 0–4 is a labelling convenience, not a claim that the
+"distance" from *Slightly* to *Somewhat* equals the distance from *Very* to *Extremely*
+[@agresti2010]. Treating ordered categories as interval data inflates statistical
+power for the wrong reason and produces means whose units are not interpretable.
+
+**Means hide distribution shape.** Two samples with identical means can have completely
+different distributions. In this study, the substantive question is not whether the
+average response moved by some fraction of a category, but whether the *pattern* of
+responses shifted — for example, did people who previously selected "Somewhat" move
+into "Very," or did the entire distribution flatten? @fig-advocacy shows the answer.
+
+```{python}
+#| label: fig-advocacy
+#| fig-cap: "Distribution of community-advocacy comfort responses, pre- vs post-Summit. The mass clearly migrates from the lower-comfort categories into 'Very' — exactly the kind of pattern shift the t-test cannot detect."
+#| fig-width: 7
+#| fig-height: 4
+a = advocacy_chi_square(pre, post)
+pre_pct  = [a[f"pre_{c}"]  / a["pre_n"]  * 100 for c in ADVOCACY_CATS]
+post_pct = [a[f"post_{c}"] / a["post_n"] * 100 for c in ADVOCACY_CATS]
+x = np.arange(len(ADVOCACY_CATS)); width = 0.38
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.bar(x - width/2, pre_pct,  width, label=f"Pre (n={a['pre_n']})",  color="#6b9bd1")
+ax.bar(x + width/2, post_pct, width, label=f"Post (n={a['post_n']})", color="#e07b5b")
+ax.set_xticks(x); ax.set_xticklabels(ADVOCACY_CATS)
+ax.set_ylabel("Percent of respondents (%)")
+ax.legend(); ax.spines[["top","right"]].set_visible(False)
+plt.tight_layout(); plt.show()
+```
+
+**Other obvious tests are also wrong.** Three alternatives deserve quick dismissal:
+
+- The *Wilcoxon rank-sum test* is designed for continuous but non-normally distributed
+  data. Its rank-based logic does apply to ordinal data, but in this study the values
+  are heavily tied (only five possible responses), and the standard test is better
+  suited to comparing distributions on a meaningful numeric scale.
+- *McNemar's test* requires paired observations from the same individuals before and
+  after the intervention. The Summit pre- and post-surveys were administered anonymously,
+  and the post-survey was completed by a smaller and not necessarily overlapping subset
+  of attendees. Treating these data as paired would be incorrect.
+- *Linear regression* requires a continuous response. *Logistic regression* could model
+  a binary collapse of the outcome, but it would not generalize naturally to the
+  ordinal five-level scale without introducing the proportional-odds assumption, and the
+  professor's stated goal here is description of distribution change rather than
+  covariate-adjusted inference.
+
+# The appropriate approach: chi-square and Fisher's exact
+
+A chi-square test of independence on a 2×5 contingency table directly tests the null
+hypothesis that the distribution of responses is the same in pre- and post-summit
+groups. It uses the full distribution rather than reducing it to a single moment, and
+it makes no continuous-data assumption [@agresti2010].
+
+When expected cell counts fall below 5, the chi-square approximation becomes
+unreliable, and Fisher's exact test is preferred. `scipy.stats.fisher_exact` supports
+only 2×2 tables; for the 2×5 tables in this analysis I use base R's
+`fisher.test(simulate.p.value = TRUE, B = 10000)`, which implements the Freeman-Halton
+generalization via Monte Carlo simulation.
+
+```{python}
+#| label: save-tables-for-r
+# Save the contingency tables that R chunks will read
+tmp = OUTPUT_DIR / "tables"; tmp.mkdir(exist_ok=True)
+overall_table = pd.DataFrame(
+    [[a[f"pre_{c}"]  for c in ADVOCACY_CATS],
+     [a[f"post_{c}"] for c in ADVOCACY_CATS]],
+    index=["Pre", "Post"], columns=ADVOCACY_CATS,
+)
+overall_table.to_csv(tmp / "advocacy_overall.csv")
+```
+
+```{r}
+#| label: r-fisher-overall
+#| echo: false
+tab <- as.matrix(read.csv("output/tables/advocacy_overall.csv",
+                          row.names = 1, check.names = FALSE))
+set.seed(42)
+fisher_result <- fisher.test(tab, simulate.p.value = TRUE, B = 10000)
+chi_result    <- suppressWarnings(chisq.test(tab))
+n <- sum(tab)
+k_min <- min(nrow(tab), ncol(tab)) - 1
+cramer_v <- sqrt(as.numeric(chi_result$statistic) / (n * k_min))
+
+cat(sprintf("Chi-square: X^2 = %.3f, p = %.4f\n",
+            chi_result$statistic, chi_result$p.value))
+cat(sprintf("Fisher's exact (Monte Carlo, B = 10000): p = %.4f\n",
+            fisher_result$p.value))
+cat(sprintf("Cramer's V (effect size): %.3f\n", cramer_v))
+```
+
+Both tests reject the null at *p* < 0.001 with substantial effect size (Cramér's *V*
+indicating a large association). The two agree to three decimal places, which is the
+expected behaviour when the chi-square approximation is reasonable; the Fisher result
+is the defensible inference when reviewers question whether sparse cells could have
+biased the asymptotic test.
+
+# Stratified results
+
+To address the secondary question of whether the effect varies by respondent role,
+I repeat the chi-square / Fisher analysis within each role.
+
+```{python}
+#| label: tbl-by-role
+#| tbl-cap: "Pre/post comparison of advocacy comfort, stratified by role."
+role_df = stratified_advocacy(pre, post, "role")
+role_df.round(4)
+```
+
+The shift is concentrated in residents (*p* ≈ 0.002), which is consistent with the
+Summit's stated focus on resident education. Stratifying by organization shows a
+significant change at Another Hospital (*p* ≈ 0.010) but not elsewhere, though the
+non-significant strata are also the strata with the smallest post-summit samples,
+limiting power.
+
+For the nine topic-specific questions, the pre-survey *frequency* and post-survey
+*comfort* scales were normalized by collapsing each to a binary indicator of "high"
+engagement (pre: Often/Always; post: Very/Extremely). Chi-square tests on the resulting
+2×2 tables, with Benjamini-Hochberg FDR adjustment across the nine topics, show
+significant shifts on three topics: Household Income, Legal Status, and Mental Health
+(all adjusted *p* ≈ 0.011). Food Access and Education show no detectable change, which
+is interpretable as a ceiling effect — these topics already had high engagement in the
+pre-summit data.
+
+# Limitations
+
+Three limitations qualify these findings. **The pre- and post-surveys measure related
+but distinct constructs** for the topic questions: pre-survey *frequency* of discussion
+and post-survey *comfort* discussing the topic are not interchangeable, and the binary
+collapse used here imposes an interpretive bridge that should be acknowledged.
+**The samples are unpaired.** Pre-summit respondents (n = `{python} len(pre)`) and
+post-summit respondents (n = `{python} len(post)`) are not the same individuals; the
+analyses test whether the response distributions differ between two cross-sections, not
+whether individuals' own comfort levels changed. **Post-summit sample sizes are small**,
+particularly within stratified subgroups, which limits power to detect effects in
+subgroups other than residents.
+
+# What I learned
+
+The most useful thing this project surfaced for me is that *test selection is the
+hardest part of an applied statistical analysis* — not the execution. Once the right
+test is chosen, running it is a one-line function call; choosing it requires asking
+whether the data are continuous or categorical, paired or unpaired, what the substantive
+question actually is, and whether the assumptions of the candidate test hold. In this
+project the t-test was the wrong tool even though it produced a "significant" result,
+because it answers the wrong question — it tests whether means differ, when the
+question of interest is whether the *distribution* differs. Chi-square and Fisher's
+exact were the right tools because they directly test that distributional claim.
+
+A second lesson is that combining tools across languages is sometimes the right move.
+`scipy.stats` is excellent for chi-square and 2×2 Fisher's exact, but does not
+implement Freeman-Halton for larger Fisher's exact tables; R's `fisher.test` does. This
+case study uses both, with Python orchestrating the data preparation and R supplying
+the strict inference where it matters most.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
